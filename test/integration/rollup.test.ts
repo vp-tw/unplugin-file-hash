@@ -19,8 +19,8 @@ describe("Rollup integration", () => {
     );
     writeFileSync(
       file,
-      "import { FILE_HASH, fileHash } from '@vp-tw/unplugin-file-hash'\n" +
-        "export const values = [FILE_HASH, fileHash('entry')]\n",
+      "import { FILE_HASH } from '@vp-tw/unplugin-file-hash'\n" +
+        "export const values = [FILE_HASH]\n",
     );
     const bundle = await rollup({
       input: file,
@@ -29,13 +29,9 @@ describe("Rollup integration", () => {
     const generated = await bundle.generate({ format: "es" });
     const code = generated.output[0]?.code ?? "";
     expect(code).toContain(createFileHash("src/entry.ts", "cfg", [], 16));
-    expect(code).toContain(
-      createFileHash("src/entry.ts", "cfg", ["entry"], 16),
-    );
     expect(code).toMatch(/values/);
     expect(code).toMatch(/\"[A-Za-z0-9_-]{16}\"/);
     expect(code).not.toContain("@vp-tw/unplugin-file-hash");
-    expect(code).not.toContain("fileHash(");
     expect(code).not.toContain("was not transformed");
     expect(code).not.toContain(root);
   });

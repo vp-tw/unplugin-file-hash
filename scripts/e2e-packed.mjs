@@ -19,20 +19,19 @@ const PNPM_VERSION = "11.2.2";
 const VITE_VERSION = "7.3.6";
 const ROLLUP_VERSION = "4.62.3";
 
-const entrySource = `import { FILE_HASH, fileHash } from "${PACKAGE_NAME}";
+const entrySource = `import { FILE_HASH } from "${PACKAGE_NAME}";
 import { ruleValues } from "./rule/value.ts";
 
 export const entry = {
   file: FILE_HASH,
-  call: fileHash({ salt: "call", length: 13 }, "entry"),
-  baseCall: fileHash({ length: 13 }, "entry"),
+  prefixed: \`entry-\${FILE_HASH}\`,
   ruleValues,
 };
 `;
 
-const ruleSource = `import { FILE_HASH, fileHash } from "${PACKAGE_NAME}";
+const ruleSource = `import { FILE_HASH } from "${PACKAGE_NAME}";
 
-export const ruleValues = [FILE_HASH, fileHash("rule")];
+export const ruleValues = [\`rule-\${FILE_HASH}\`];
 `;
 
 const configSource = `import { defineConfig } from "${PACKAGE_NAME}/config";
@@ -81,10 +80,6 @@ function runCaptured(command, args, cwd) {
 
 function runPnpm(cwd, args) {
   return run("corepack", ["pnpm", ...args], cwd);
-}
-
-function runPnpmCaptured(cwd, args) {
-  return runCaptured("corepack", ["pnpm", ...args], cwd);
 }
 
 function write(cwd, relativePath, content) {
@@ -146,7 +141,7 @@ function collectBundleCode(directory) {
 function assertBundle(root, code, label) {
   if (code.trim().length === 0)
     throw new Error(`${label} emitted no JavaScript`);
-  for (const forbidden of [PACKAGE_NAME, "was not transformed", "fileHash("]) {
+  for (const forbidden of [PACKAGE_NAME, "was not transformed", "fileHash"]) {
     if (code.includes(forbidden)) {
       throw new Error(`${label} still contains ${JSON.stringify(forbidden)}`);
     }
@@ -161,27 +156,20 @@ function assertEntry(value, label) {
     value === null ||
     typeof value !== "object" ||
     typeof value.file !== "string" ||
-    typeof value.call !== "string" ||
-    typeof value.baseCall !== "string" ||
+    typeof value.prefixed !== "string" ||
     !Array.isArray(value.ruleValues)
   ) {
     throw new Error(`${label} did not export the expected entry object`);
   }
-  if (
-    value.file.length !== 10 ||
-    value.call.length !== 13 ||
-    value.baseCall.length !== 13
-  ) {
-    throw new Error(`${label} did not apply config/call lengths`);
+  if (value.file.length !== 10 || value.prefixed !== `entry-${value.file}`) {
+    throw new Error(`${label} did not apply the configured hash length`);
   }
-  if (value.call === value.baseCall) {
-    throw new Error(`${label} did not apply the call salt override`);
-  }
+  const ruleValue = value.ruleValues[0];
   if (
-    value.ruleValues.length !== 2 ||
-    value.ruleValues.some(
-      (item) => typeof item !== "string" || item.length !== 12,
-    )
+    value.ruleValues.length !== 1 ||
+    typeof ruleValue !== "string" ||
+    !ruleValue.startsWith("rule-") ||
+    ruleValue.length !== 17
   ) {
     throw new Error(`${label} did not apply the matching rule length`);
   }
@@ -282,8 +270,8 @@ function assertMissingPluginFailure(workspace, tarball) {
   write(
     root,
     "missing.mjs",
-    `import { fileHash } from "${PACKAGE_NAME}";
-console.log(fileHash("missing"));
+    `import { FILE_HASH } from "${PACKAGE_NAME}";
+console.log(FILE_HASH);
 `,
   );
   installConsumer(root, tarball, []);
@@ -292,38 +280,6 @@ console.log(fileHash("missing"));
     throw new Error(
       "Missing-plugin consumer did not fail with the runtime guard",
     );
-  }
-}
-
-function assertDynamicArgumentFailure(workspace, tarball) {
-  const root = createConsumer(workspace, "dynamic-argument");
-  write(
-    root,
-    "src/entry.ts",
-    `import { fileHash } from "${PACKAGE_NAME}";
-const key = "dynamic";
-export const value = fileHash(key);
-`,
-  );
-  write(
-    root,
-    "rollup.config.mjs",
-    `import FileHash from "${PACKAGE_NAME}/rollup";
-
-export default {
-  input: "src/entry.ts",
-  plugins: [FileHash()],
-  output: { file: "dist/index.mjs", format: "es" },
-};
-`,
-  );
-  installConsumer(root, tarball, [`rollup@${ROLLUP_VERSION}`]);
-  const result = runPnpmCaptured(root, ["exec", "rollup", "--config"]);
-  if (
-    result.status === 0 ||
-    !/static literals|static properties/i.test(result.output)
-  ) {
-    throw new Error("Dynamic-argument consumer did not fail at build time");
   }
 }
 
@@ -359,10 +315,9 @@ async function main() {
       throw new Error("Vite and Rollup did not produce the same file identity");
     }
     assertMissingPluginFailure(workspace, tarball);
-    assertDynamicArgumentFailure(workspace, tarball);
     success = true;
     console.log(
-      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, and static-argument failure.",
+      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, and cross-adapter FILE_HASH identity.",
     );
   } finally {
     if (success) {

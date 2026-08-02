@@ -6,7 +6,18 @@ import {
   MIN_LENGTH,
   SOURCE_PACKAGE,
 } from "./constants.js";
-import type { FileHashParameter, HashPayloadV1 } from "./types.js";
+
+// Keep the schema-v1 parameter slot (and its empty-array serialization) for
+// stable FILE_HASH values. Parameters are internal compatibility data only;
+// the public API exposes FILE_HASH and no parameterized function.
+type HashParameterV1 = string | number | boolean | null;
+type HashPayloadV1 = readonly [
+  "@vp-tw/unplugin-file-hash",
+  1,
+  string,
+  string,
+  readonly HashParameterV1[],
+];
 
 export function assertHashLength(value: unknown, label = "length"): number {
   if (
@@ -31,10 +42,10 @@ export function assertSalt(value: unknown, label = "salt"): string {
   return value;
 }
 
-export function assertFileHashParameter(
+function assertHashParameterV1(
   value: unknown,
   label = "parameter",
-): FileHashParameter {
+): HashParameterV1 {
   if (value === null) {
     return value;
   }
@@ -56,16 +67,16 @@ export function assertFileHashParameter(
 
 export function validateParameters(
   parameters: readonly unknown[],
-): readonly FileHashParameter[] {
+): readonly HashParameterV1[] {
   return parameters.map((parameter, index) =>
-    assertFileHashParameter(parameter, `parameter ${index + 1}`),
+    assertHashParameterV1(parameter, `parameter ${index + 1}`),
   );
 }
 
 export function serializePayload(
   relativePath: string,
   salt: string,
-  parameters: readonly FileHashParameter[],
+  parameters: readonly HashParameterV1[],
 ): string {
   const payload: HashPayloadV1 = [
     SOURCE_PACKAGE,

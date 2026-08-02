@@ -1,4 +1,4 @@
-import type { FileHashParameter, ResolvedFileSettings } from "../core/types.js";
+import type { ResolvedFileSettings } from "../core/types.js";
 
 export type FileHashFilterPattern =
   string | RegExp | readonly (string | RegExp)[];
@@ -38,5 +38,3 @@ export interface NormalizedConfig {
   readonly rules: readonly PreparedRule[];
   readonly resolveFileSettings: (id: string) => ResolvedFileSettings;
 }
-
-export type StaticFileHashParameter = FileHashParameter;

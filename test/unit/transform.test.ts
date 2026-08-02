@@ -16,44 +16,35 @@ function fixture(extension = ".tsx"): { root: string; file: string } {
 }
 
 describe("transformModule", () => {
-  it("replaces calls and injects FILE_HASH constants", async () => {
+  it("injects FILE_HASH constants", async () => {
     const { root, file } = fixture();
     const config = resolvePluginConfig({ cwd: root, configFile: false });
     const result = await transformModule(
-      `import { FILE_HASH as HASH, fileHash as hash } from '@vp-tw/unplugin-file-hash'\nexport const value = { HASH, other: hash('root') }\n`,
+      `import { FILE_HASH as HASH } from '@vp-tw/unplugin-file-hash'\nexport const value = { HASH }\n`,
       file,
       { config },
     );
     expect(result).not.toBeNull();
     expect(result?.code).toContain('const HASH = "');
-    expect(result?.code).toContain('other: "');
-    expect(result?.code).not.toContain("hash(");
     expect(result?.code).not.toContain("from '@vp-tw/unplugin-file-hash'");
     expect(result?.map.toString()).toContain("src/Button.tsx");
   });
 
-  it("preserves inner shadowed bindings", async () => {
-    const { root, file } = fixture();
-    const config = resolvePluginConfig({ cwd: root, configFile: false });
-    const result = await transformModule(
-      `import { fileHash } from '@vp-tw/unplugin-file-hash'\nexport function f(fileHash: () => string) { return fileHash() }\nexport const value = fileHash('outer')\n`,
-      file,
-      { config },
-    );
-    expect(result?.code).toContain("return fileHash()");
-    expect(result?.code).not.toContain("from '@vp-tw/unplugin-file-hash'");
-  });
-
-  it("rejects dynamic arguments and unsupported imports", async () => {
+  it("rejects the removed fileHash import with a migration error", async () => {
     const { root, file } = fixture();
     const config = resolvePluginConfig({ cwd: root, configFile: false });
     await expect(
       transformModule(
-        `import { fileHash } from '@vp-tw/unplugin-file-hash'\nconst value = 'x'\nfileHash(value)\n`,
+        `import { fileHash } from '@vp-tw/unplugin-file-hash'\nexport const value = fileHash()\n`,
         file,
         { config },
       ),
-    ).rejects.toThrow(/static literals/);
+    ).rejects.toThrow(/fileHash\(\) API was removed/);
+  });
+
+  it("rejects unsupported imports and CommonJS package references", async () => {
+    const { root, file } = fixture();
+    const config = resolvePluginConfig({ cwd: root, configFile: false });
     await expect(
       transformModule(
         `import FileHash from '@vp-tw/unplugin-file-hash'\nexport default FileHash\n`,
@@ -74,8 +65,8 @@ describe("transformModule", () => {
     const { root, file } = fixture();
     const config = resolvePluginConfig({ cwd: root, configFile: false });
     const source =
-      "import type { FileHashParameter } from '@vp-tw/unplugin-file-hash'\n" +
-      "export type Value = FileHashParameter\n";
+      "import type { FileHashConfig } from '@vp-tw/unplugin-file-hash/config'\n" +
+      "export type Value = FileHashConfig\n";
     const result = await transformModule(source, file, { config });
     expect(result).toBeNull();
   });
@@ -111,14 +102,14 @@ describe("transformModule", () => {
     const { root, file } = fixture(".ts");
     const config = resolvePluginConfig({ cwd: root, configFile: false });
     const result = await transformModule(
-      "import { fileHash } from '@vp-tw/unplugin-file-hash'\n" +
+      "import { FILE_HASH } from '@vp-tw/unplugin-file-hash'\n" +
         "const source = 'value'\n" +
         "const asserted = <string>source\n" +
-        "export const value = [asserted, fileHash('typed')]\n",
+        "export const value = [asserted, FILE_HASH]\n",
       file,
       { config },
     );
     expect(result?.code).toContain("<string>source");
-    expect(result?.code).not.toContain("fileHash(");
+    expect(result?.code).toContain('const FILE_HASH = "');
   });
 });

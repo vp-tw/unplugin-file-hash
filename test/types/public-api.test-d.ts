@@ -1,18 +1,7 @@
-import {
-  FILE_HASH,
-  fileHash,
-  type FileHashCallOptions,
-  type FileHashParameter,
-} from "../../src/runtime.js";
+import { FILE_HASH } from "../../src/runtime.js";
 import { defineConfig, type FileHashConfig } from "../../src/config-entry.js";
 
 FILE_HASH satisfies string;
-fileHash();
-fileHash("root", 1, true, null);
-const options: FileHashCallOptions = { salt: "x", length: 12 };
-fileHash(options, "root");
-const parameter: FileHashParameter = false;
-void parameter;
 const config = defineConfig({ rules: [{ include: "src/**", length: 12 }] });
 config satisfies FileHashConfig;
 config.rules[0].include satisfies "src/**";
@@ -40,9 +29,6 @@ defineConfig({
   ],
 });
 
-// @ts-expect-error Objects are not parameters.
-fileHash({ value: "root" });
-// @ts-expect-error undefined is not supported.
-fileHash(undefined);
-// @ts-expect-error bigint is not supported.
-fileHash(1n);
+// @ts-expect-error fileHash() was removed from the public API in v0.2.
+import { fileHash } from "../../src/runtime.js";
+void fileHash;

@@ -18,7 +18,6 @@ import type {
   FileHashPluginOptions,
   NormalizedConfig,
 } from "../config/types.js";
-import { evaluateCall, type EvaluatedCall } from "./evaluate-call.js";
 import { parseModule } from "./parse.js";
 
 // @babel/traverse is CommonJS. Depending on the host's ESM interop mode the
@@ -42,7 +41,6 @@ function resolveTraverse(value: unknown): TraverseFunction {
 const traverse = resolveTraverse(traverseNamespace.default);
 
 interface ImportedBinding {
-  readonly kind: "FILE_HASH" | "fileHash";
   readonly localName: string;
   readonly binding: ReturnType<Scope["getBinding"]>;
   readonly specifierPath: NodePath<ImportSpecifier>;
@@ -50,7 +48,6 @@ interface ImportedBinding {
 
 interface ImportPlan {
   readonly path: NodePath<ImportDeclaration>;
-  readonly valueSpecifiers: readonly NodePath<ImportSpecifier>[];
   readonly typeSpecifiers: readonly NodePath<ImportSpecifier>[];
   readonly preserveDeclaration: boolean;
 }
@@ -150,19 +147,6 @@ function rewriteImport(
   );
 }
 
-function callReplacement(
-  identity: string,
-  config: NormalizedConfig,
-  evaluated: EvaluatedCall,
-): string {
-  const resolved = config.resolveFileSettings(identity);
-  const salt = evaluated.options.salt ?? resolved.salt;
-  const length = evaluated.options.length ?? resolved.length;
-  return JSON.stringify(
-    createFileHash(identity, salt, evaluated.parameters, length),
-  );
-}
-
 function lastImportInsertionPoint(ast: File, code: string): number {
   let end = 0;
   for (const statement of ast.program.body) {
@@ -213,7 +197,6 @@ export async function transformModule(
       hasExactPackageReference = true;
       if (path.node.specifiers.length === 0) hasBarePackageImport = true;
       const declarationTypeOnly = path.node.importKind === "type";
-      const valueSpecifiers: NodePath<ImportSpecifier>[] = [];
       const typeSpecifiers: NodePath<ImportSpecifier>[] = [];
       for (const specifier of path.get("specifiers")) {
         if (
@@ -231,23 +214,28 @@ export async function transformModule(
         }
         if (!specifier.isImportSpecifier()) continue;
         const imported = importedName(specifier.node);
+        if (imported === "fileHash") {
+          throw transformError(
+            id,
+            specifier,
+            "The fileHash() API was removed in v0.2. Use FILE_HASH with a readable semantic prefix and configure salt/length at the plugin level.",
+          );
+        }
         const typeOnly =
           declarationTypeOnly || specifier.node.importKind === "type";
         if (typeOnly) {
           typeSpecifiers.push(specifier);
           continue;
         }
-        if (imported !== "FILE_HASH" && imported !== "fileHash") {
+        if (imported !== "FILE_HASH") {
           throw transformError(
             id,
             specifier,
             `Unsupported value import "${imported}" from ${SOURCE_PACKAGE}.`,
           );
         }
-        valueSpecifiers.push(specifier);
         const localName = specifier.node.local.name;
         importedBindings.push({
-          kind: imported,
           localName,
           binding: bindingFor(path.scope, localName),
           specifierPath: specifier,
@@ -255,7 +243,6 @@ export async function transformModule(
       }
       imports.push({
         path,
-        valueSpecifiers,
         typeSpecifiers,
         preserveDeclaration: declarationTypeOnly,
       });
@@ -346,8 +333,6 @@ export async function transformModule(
 
   const string = new MagicString(code);
   const hashConstants = new Map<string, string>();
-  const replacements: Array<{ path: NodePath<CallExpression>; value: string }> =
-    [];
 
   for (const imported of importedBindings) {
     if (imported.binding === undefined) {
@@ -357,48 +342,17 @@ export async function transformModule(
         `Unable to resolve imported binding "${imported.localName}".`,
       );
     }
-    if (imported.kind === "FILE_HASH") {
-      hashConstants.set(
-        imported.localName,
-        JSON.stringify(
-          createFileHash(
-            identity,
-            config.resolveFileSettings(identity).salt,
-            [],
-            config.resolveFileSettings(identity).length,
-          ),
+    hashConstants.set(
+      imported.localName,
+      JSON.stringify(
+        createFileHash(
+          identity,
+          config.resolveFileSettings(identity).salt,
+          [],
+          config.resolveFileSettings(identity).length,
         ),
-      );
-      continue;
-    }
-
-    for (const reference of imported.binding.referencePaths) {
-      const parent = reference.parentPath;
-      if (
-        parent?.isCallExpression() &&
-        parent.node.callee === reference.node &&
-        !parent.node.optional
-      ) {
-        const evaluated = evaluateCall(parent, id);
-        replacements.push({
-          path: parent,
-          value: callReplacement(identity, config, evaluated),
-        });
-      } else {
-        throw transformError(
-          id,
-          reference,
-          `fileHash must be called directly with static literals.`,
-        );
-      }
-    }
-  }
-
-  for (const replacement of replacements) {
-    const start = replacement.path.node.start;
-    const end = replacement.path.node.end;
-    if (typeof start === "number" && typeof end === "number")
-      string.overwrite(start, end, replacement.value);
+      ),
+    );
   }
 
   for (const plan of imports) {

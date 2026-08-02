@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createFileHash } from "../../src/core/create-hash.js";
 
 describe("createFileHash", () => {
-  it("keeps the published vectors stable", () => {
+  it("keeps FILE_HASH vectors stable", () => {
     expect(createFileHash("src/components/Button.tsx", "", [], 10)).toBe(
       "b8UtyPXYSa",
     );
@@ -29,6 +29,12 @@ describe("createFileHash", () => {
     expect(createFileHash("src/components/Dialog.tsx", "my-app", [], 10)).toBe(
       "q7c7zzP5en",
     );
+  });
+
+  it("keeps schema-v1 empty parameters stable", () => {
+    const omitted = createFileHash("src/components/Button.tsx", "my-app");
+    const explicit = createFileHash("src/components/Button.tsx", "my-app", []);
+    expect(explicit).toBe(omitted);
   });
 
   it("uses length as a prefix only", () => {

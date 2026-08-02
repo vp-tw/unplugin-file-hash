@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+### Minor Changes
+
+- Breaking pre-1.0 simplification: remove `fileHash()` and per-call options from
+  the public API. Use `FILE_HASH` with a readable semantic prefix and configure
+  salt and length at the plugin or config level.
+
 ## 0.1.0
 
 - Initial package release with deterministic compile-time file hashes for Vite
