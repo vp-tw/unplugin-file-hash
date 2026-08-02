@@ -1,0 +1,12 @@
+{
+  "name": "@vp-tw/unplugin-file-hash-example-runtime-guard",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.2.2",
+  "scripts": {
+    "expected-failure": "node src/index.mjs"
+  },
+  "devDependencies": {
+    "@vp-tw/unplugin-file-hash": "workspace:*"
+  }
+}

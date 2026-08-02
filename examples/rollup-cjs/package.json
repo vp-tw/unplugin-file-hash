@@ -1,0 +1,13 @@
+{
+  "name": "@vp-tw/unplugin-file-hash-example-rollup-cjs",
+  "private": true,
+  "type": "commonjs",
+  "packageManager": "pnpm@11.2.2",
+  "scripts": {
+    "build": "rollup --config rollup.config.cjs"
+  },
+  "devDependencies": {
+    "@vp-tw/unplugin-file-hash": "workspace:*",
+    "rollup": "4.62.3"
+  }
+}

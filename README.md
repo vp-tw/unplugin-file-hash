@@ -59,6 +59,25 @@ overrides `salt` and `length` for matching files. `root` defaults to `.`,
 `configFile: false` disables file loading; an explicitly named file must exist.
 Config changes require restarting the development server.
 
+## Examples
+
+The repository keeps runnable consumer examples under [`examples/`](./examples/):
+
+- [`examples/vite`](./examples/vite) — Vite ESM with `FILE_HASH`, a semantic
+  prefix, and a matching config rule.
+- [`examples/rollup-esm`](./examples/rollup-esm) — Rollup ESM with the same
+  file-scoped identity checks.
+- [`examples/rollup-cjs`](./examples/rollup-cjs) — Rollup CommonJS using the
+  CommonJS adapter entry point.
+- [`examples/runtime-guard`](./examples/runtime-guard) — an expected-failure
+  consumer that demonstrates the missing-adapter runtime guard.
+
+Run a positive example from the repository root with `pnpm example:vite`,
+`pnpm example:rollup-esm`, or `pnpm example:rollup-cjs`. These checked-in
+directories are also the source fixtures for the packed-consumer E2E test: the
+test copies them into isolated temporary consumers and replaces only their
+`workspace:*` package dependency with the package tarball.
+
 ## Hash identity
 
 `FILE_HASH` is a file-scoped build identifier. Its identity is the
@@ -84,10 +103,7 @@ to plugin or config-level settings.
 
 ```sh
 pnpm install
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm test:e2e:packed
+pnpm verify
 ```
 
 The checked-in `.node-version` and `packageManager` fields pin Node `24.18.1`
@@ -95,11 +111,14 @@ and pnpm `11.2.2`; run commands through Corepack so the same toolchain is used
 locally and in CI. Typechecking uses the native TypeScript `7.0.2` compiler,
 while tsdown emits declarations with that same version.
 
-`test:e2e:packed` builds a tarball, creates disposable consumer repositories,
-installs that tarball through Corepack and pnpm, and verifies Vite ESM, Rollup
-ESM, Rollup CommonJS, the missing-plugin runtime guard, and cross-adapter
-`FILE_HASH` identity. This is intentionally separate from the fast
-in-repository integration tests.
+`pnpm verify` runs formatting, typechecking, linting, unit/integration tests,
+the package build, all positive workspace examples, publint, AreTheTypesWrong,
+and the packed-consumer E2E.
+The packed E2E builds a tarball, copies the checked-in examples into isolated
+temporary consumers, and verifies Vite ESM, Rollup ESM, Rollup CommonJS, the
+missing-plugin runtime guard, and cross-adapter `FILE_HASH` identity. Temporary
+directories are only execution sandboxes; the examples remain the readable
+source of truth.
 
 Release preparation uses Changesets:
 
@@ -109,9 +128,11 @@ pnpm release:status
 pnpm release:version
 ```
 
-The release workflow runs the packed checks and only publishes after an
-explicitly approved GitHub Actions run. Version changes remain explicit and
-are applied only when an intentional changeset is consumed.
+The pre-push hook and CI run the full `pnpm verify` command, including packed
+consumer E2E. The manually triggered release workflow reruns the package build,
+publint, and AreTheTypesWrong checks before OIDC publishing in an explicitly
+approved GitHub Actions run. Version changes remain explicit and are applied
+only when an intentional changeset is consumed.
 
 The package uses SHA-256 with unpadded Base64URL output and has no runtime hash
 dependency in transformed consumer code.

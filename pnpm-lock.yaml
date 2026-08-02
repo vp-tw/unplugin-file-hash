@@ -42,6 +42,9 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.13.3
+      husky:
+        specifier: 9.1.7
+        version: 9.1.7
       prettier:
         specifier: ^3.6.2
         version: 3.9.6
@@ -63,6 +66,39 @@ importers:
       vitest:
         specifier: ^3.2.4
         version: 3.2.7(@types/node@24.13.3)(jiti@2.7.0)
+
+  examples/rollup-cjs:
+    devDependencies:
+      '@vp-tw/unplugin-file-hash':
+        specifier: workspace:*
+        version: link:../..
+      rollup:
+        specifier: 4.62.3
+        version: 4.62.3
+
+  examples/rollup-esm:
+    devDependencies:
+      '@vp-tw/unplugin-file-hash':
+        specifier: workspace:*
+        version: link:../..
+      rollup:
+        specifier: 4.62.3
+        version: 4.62.3
+
+  examples/runtime-guard:
+    devDependencies:
+      '@vp-tw/unplugin-file-hash':
+        specifier: workspace:*
+        version: link:../..
+
+  examples/vite:
+    devDependencies:
+      '@vp-tw/unplugin-file-hash':
+        specifier: workspace:*
+        version: link:../..
+      vite:
+        specifier: 7.3.6
+        version: 7.3.6(@types/node@24.13.3)(jiti@2.7.0)
 
 packages:
 
@@ -1214,6 +1250,11 @@ packages:
 
   human-id@4.2.0:
     resolution: {integrity: sha512-K3GbkIWqyvvlpfhBPlbEvD97TtqBpAYA4kt+cn2lD2x2HuohzZCibcA2nOlnJT6exqvJLggoB5nv2dNf192nEA==}
+    hasBin: true
+
+  husky@9.1.7:
+    resolution: {integrity: sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==}
+    engines: {node: '>=18'}
     hasBin: true
 
   iconv-lite@0.7.3:
@@ -2796,6 +2837,8 @@ snapshots:
   hookable@6.1.1: {}
 
   human-id@4.2.0: {}
+
+  husky@9.1.7: {}
 
   iconv-lite@0.7.3:
     dependencies:

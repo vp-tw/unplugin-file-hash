@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -15,34 +16,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const PACKAGE_NAME = "@vp-tw/unplugin-file-hash";
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const PNPM_VERSION = "11.2.2";
-const VITE_VERSION = "7.3.6";
-const ROLLUP_VERSION = "4.62.3";
-
-const entrySource = `import { FILE_HASH } from "${PACKAGE_NAME}";
-import { ruleValues } from "./rule/value.ts";
-
-export const entry = {
-  file: FILE_HASH,
-  prefixed: \`entry-\${FILE_HASH}\`,
-  ruleValues,
-};
-`;
-
-const ruleSource = `import { FILE_HASH } from "${PACKAGE_NAME}";
-
-export const ruleValues = [\`rule-\${FILE_HASH}\`];
-`;
-
-const configSource = `import { defineConfig } from "${PACKAGE_NAME}/config";
-
-export default defineConfig({
-  root: ".",
-  salt: "e2e-config",
-  length: 10,
-  rules: [{ include: "src/rule/**", salt: "e2e-rule", length: 12 }],
-});
-`;
+const EXAMPLES_ROOT = join(PACKAGE_ROOT, "examples");
 
 function commandText(command, args) {
   return [command, ...args].join(" ");
@@ -82,46 +56,58 @@ function runPnpm(cwd, args) {
   return run("corepack", ["pnpm", ...args], cwd);
 }
 
-function write(cwd, relativePath, content) {
-  const target = join(cwd, relativePath);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-}
-
-function createConsumer(workspace, name, type = "module") {
+function createConsumer(workspace, name) {
   const root = mkdtempSync(join(workspace, `${name}-`));
-  write(
-    root,
-    "package.json",
-    `${JSON.stringify(
-      {
-        name: `packed-${name}`,
-        version: "1.0.0",
-        private: true,
-        type,
-        packageManager: `pnpm@${PNPM_VERSION}`,
-      },
-      null,
-      2,
-    )}\n`,
-  );
+
+  const example = join(EXAMPLES_ROOT, name);
+  if (!existsSync(example)) {
+    throw new Error(`Checked-in example does not exist: ${example}`);
+  }
+  for (const entry of readdirSync(example, { withFileTypes: true })) {
+    if (entry.name === "dist" || entry.name === "node_modules") continue;
+    cpSync(join(example, entry.name), join(root, entry.name), {
+      recursive: true,
+    });
+  }
+
   // Keep the fixture's package-manager policy explicit so Corepack selects the
   // same pnpm release used by the package under test.
-  write(root, "pnpm-workspace.yaml", "allowBuilds:\n  esbuild: true\n");
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "allowBuilds:\n  esbuild: true\n",
+  );
   return root;
 }
 
-function installConsumer(root, tarball, tools) {
-  runPnpm(root, ["add", "--save-dev", tarball]);
-  for (const tool of tools) runPnpm(root, ["add", "--save-dev", tool]);
-  // Exercise a clean lockfile install after adding the packed dependency.
-  runPnpm(root, ["install"]);
+function replaceWorkspaceDependency(root, tarball) {
+  const manifestPath = join(root, "package.json");
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+  let replaced = false;
+  for (const field of [
+    "dependencies",
+    "devDependencies",
+    "optionalDependencies",
+  ]) {
+    const dependencies = manifest[field];
+    if (dependencies?.[PACKAGE_NAME] === "workspace:*") {
+      dependencies[PACKAGE_NAME] = tarball;
+      replaced = true;
+    }
+  }
+  if (!replaced) {
+    throw new Error(
+      `${manifestPath} must declare ${PACKAGE_NAME} as workspace:*`,
+    );
+  }
+  writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 }
 
-function writeFixture(root) {
-  write(root, "src/entry.ts", entrySource);
-  write(root, "src/rule/value.ts", ruleSource);
-  write(root, "file-hash.config.ts", configSource);
+function installConsumer(root, tarball) {
+  replaceWorkspaceDependency(root, tarball);
+  // Install from the packed tarball, then verify the generated lockfile can be
+  // replayed without changing the isolated consumer.
+  runPnpm(root, ["install"]);
+  runPnpm(root, ["install", "--frozen-lockfile"]);
 }
 
 function collectBundleCode(directory) {
@@ -187,25 +173,8 @@ function findOutput(directory, extension) {
 }
 
 async function buildVite(workspace, tarball) {
-  const root = createConsumer(workspace, "vite-esm");
-  writeFixture(root);
-  write(
-    root,
-    "vite.config.mjs",
-    `import FileHash from "${PACKAGE_NAME}/vite";
-import { defineConfig } from "vite";
-
-export default defineConfig({
-  plugins: [FileHash()],
-  build: {
-    lib: { entry: "src/entry.ts", formats: ["es"], fileName: "index" },
-    outDir: "dist",
-    emptyOutDir: true,
-  },
-});
-`,
-  );
-  installConsumer(root, tarball, [`vite@${VITE_VERSION}`]);
+  const root = createConsumer(workspace, "vite");
+  installConsumer(root, tarball);
   runPnpm(root, ["exec", "vite", "build"]);
   const output = findOutput(join(root, "dist"), ".js");
   const code = collectBundleCode(join(root, "dist"));
@@ -217,20 +186,7 @@ export default defineConfig({
 
 async function buildRollupEsm(workspace, tarball) {
   const root = createConsumer(workspace, "rollup-esm");
-  writeFixture(root);
-  write(
-    root,
-    "rollup.config.mjs",
-    `import FileHash from "${PACKAGE_NAME}/rollup";
-
-export default {
-  input: "src/entry.ts",
-  plugins: [FileHash()],
-  output: { dir: "dist", format: "es", entryFileNames: "index.mjs" },
-};
-`,
-  );
-  installConsumer(root, tarball, [`rollup@${ROLLUP_VERSION}`]);
+  installConsumer(root, tarball);
   runPnpm(root, ["exec", "rollup", "--config"]);
   const output = findOutput(join(root, "dist"), ".mjs");
   const code = collectBundleCode(join(root, "dist"));
@@ -241,21 +197,8 @@ export default {
 }
 
 function buildRollupCjs(workspace, tarball) {
-  const root = createConsumer(workspace, "rollup-cjs", "commonjs");
-  writeFixture(root);
-  write(
-    root,
-    "rollup.config.cjs",
-    `const FileHash = require("${PACKAGE_NAME}/rollup");
-
-module.exports = {
-  input: "src/entry.ts",
-  plugins: [FileHash()],
-  output: { dir: "dist", format: "cjs", entryFileNames: "index.cjs" },
-};
-`,
-  );
-  installConsumer(root, tarball, [`rollup@${ROLLUP_VERSION}`]);
+  const root = createConsumer(workspace, "rollup-cjs");
+  installConsumer(root, tarball);
   runPnpm(root, ["exec", "rollup", "--config", "rollup.config.cjs"]);
   const output = findOutput(join(root, "dist"), ".cjs");
   const code = collectBundleCode(join(root, "dist"));
@@ -266,16 +209,9 @@ module.exports = {
 }
 
 function assertMissingPluginFailure(workspace, tarball) {
-  const root = createConsumer(workspace, "missing-plugin");
-  write(
-    root,
-    "missing.mjs",
-    `import { FILE_HASH } from "${PACKAGE_NAME}";
-console.log(FILE_HASH);
-`,
-  );
-  installConsumer(root, tarball, []);
-  const result = runCaptured(process.execPath, ["missing.mjs"], root);
+  const root = createConsumer(workspace, "runtime-guard");
+  installConsumer(root, tarball);
+  const result = runCaptured(process.execPath, ["src/index.mjs"], root);
   if (result.status === 0 || !/was not transformed/i.test(result.output)) {
     throw new Error(
       "Missing-plugin consumer did not fail with the runtime guard",

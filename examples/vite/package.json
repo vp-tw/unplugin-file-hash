@@ -1,0 +1,13 @@
+{
+  "name": "@vp-tw/unplugin-file-hash-example-vite",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.2.2",
+  "scripts": {
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@vp-tw/unplugin-file-hash": "workspace:*",
+    "vite": "7.3.6"
+  }
+}
