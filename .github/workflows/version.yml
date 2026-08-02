@@ -12,6 +12,8 @@ permissions:
 jobs:
   version:
     runs-on: ubuntu-latest
+    env:
+      HUSKY: 0
     steps:
       - uses: actions/checkout@v7
         with:

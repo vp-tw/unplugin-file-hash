@@ -1,0 +1,13 @@
+{
+  "name": "@vp-tw/unplugin-file-hash-example-rollup-esm",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.2.2",
+  "scripts": {
+    "build": "rollup --config"
+  },
+  "devDependencies": {
+    "@vp-tw/unplugin-file-hash": "workspace:*",
+    "rollup": "4.62.3"
+  }
+}
