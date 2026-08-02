@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.1
+
+### Patch Changes
+
+- 928b8dc: Add checked-in runnable consumer examples and automated verification for packed
+  Vite and Rollup usage.
+
 ## 0.2.0
 
 ### Minor Changes
