@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
+import { originalPositionFor, TraceMap } from "@jridgewell/trace-mapping";
 import { describe, expect, it } from "vitest";
 
 import { resolvePluginConfig } from "../../src/config/load-config.js";
@@ -115,6 +116,43 @@ describe("transformModule", () => {
     expect(code.indexOf("const FILE_HASH =")).toBeLessThan(
       code.indexOf("const seed = FILE_HASH"),
     );
+  });
+
+  it("emits the constant at the offset the import occupied", async () => {
+    const { root, file } = fixture();
+    const config = resolvePluginConfig({ cwd: root, configFile: false });
+    const source =
+      "const before = 1\n" +
+      "import { FILE_HASH } from '@vp-tw/unplugin-file-hash'\n" +
+      "export const value = [before, FILE_HASH]\n";
+    const result = await transformModule(source, file, { config });
+    const code = result?.code ?? "";
+    // The invariant the fix rests on: the constant replaces the import in
+    // place, so it can never move below a statement that preceded the import.
+    expect(code.indexOf("const FILE_HASH =")).toBe(
+      source.indexOf("import { FILE_HASH }"),
+    );
+  });
+
+  it("maps the generated constant back to the import it replaced", async () => {
+    const { root, file } = fixture();
+    const config = resolvePluginConfig({ cwd: root, configFile: false });
+    const result = await transformModule(
+      "const before = 1\n" +
+        "import { FILE_HASH } from '@vp-tw/unplugin-file-hash'\n" +
+        "export const value = [before, FILE_HASH]\n",
+      file,
+      { config },
+    );
+    const map = JSON.parse(result?.map.toString() ?? "{}");
+    const consumer = new TraceMap(map);
+    const code = result?.code ?? "";
+    const line = code
+      .slice(0, code.indexOf("const FILE_HASH ="))
+      .split("\n").length;
+    // The import sat on line 2 of the source, and that is where a debugger has
+    // to land when it steps onto the generated constant.
+    expect(originalPositionFor(consumer, { line, column: 0 }).line).toBe(2);
   });
 
   it("declares each alias at the import it came from", async () => {

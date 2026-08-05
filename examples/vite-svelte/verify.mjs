@@ -7,7 +7,6 @@
 // of an error.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import { createServer } from "vite";
@@ -16,14 +15,16 @@ const ENTRY = "src/Box.svelte";
 const root = dirname(fileURLToPath(import.meta.url));
 
 function assertDeclaredFirst(code, label) {
+  // The bundler may append a suffix to the identifier when it deconflicts
+  // names, so the declared name is captured and reused for the reference scan.
   const declaration =
-    /(?:const|let|var) FILE_HASH\s*=\s*"([A-Za-z0-9_-]+)"/.exec(code);
+    /(?:const|let|var) (FILE_HASH[\w$]*)\s*=\s*"([A-Za-z0-9_-]+)"/.exec(code);
   if (declaration === null) {
     throw new Error(`${label}: no FILE_HASH declaration in the output`);
   }
   const declarationEnd = declaration.index + declaration[0].length;
   const references = [];
-  const identifier = /\bFILE_HASH\b/g;
+  const identifier = new RegExp(`\\b${declaration[1]}\\b`, "g");
   let match;
   while ((match = identifier.exec(code)) !== null) {
     if (match.index >= declaration.index && match.index <= declarationEnd)
@@ -38,7 +39,7 @@ function assertDeclaredFirst(code, label) {
       `${label}: FILE_HASH is declared below its first usage (temporal dead zone)`,
     );
   }
-  return declaration[1];
+  return declaration[2];
 }
 
 const server = await createServer({
@@ -68,4 +69,3 @@ if (buildHash !== devHash) {
 }
 
 console.log(`vite-svelte example verified: FILE_HASH=${devHash}`);
-process.exitCode = 0;

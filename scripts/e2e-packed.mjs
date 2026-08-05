@@ -108,23 +108,32 @@ function installConsumer(root, tarball) {
   // replayed without changing the isolated consumer.
   runPnpm(root, ["install"]);
   runPnpm(root, ["install", "--frozen-lockfile"]);
+  assertPackagedTypes(root);
 }
 
-// Declaration files must reference unplugin's plugin aliases rather than inline
-// third-party declarations. Inferring the adapter return types once pulled the
-// whole of @types/estree into dist/rollup.d.mts, which ships a copy of Rollup's
-// Plugin type that is detached from the consumer's own Rollup version.
+// Every published entry point must ship its own declaration, and the adapters
+// must reference unplugin's plugin aliases rather than inline third-party
+// declarations. Inferring the adapter return types once pulled the whole of
+// @types/estree into dist/rollup.d.mts, which ships a copy of Rollup's Plugin
+// type that is detached from the consumer's own Rollup version.
 const DECLARATION_SIZE_LIMIT = 4096;
+
+const DECLARATION_EXPECTATIONS = [
+  { entry: "runtime", contains: "declare const FILE_HASH: string" },
+  { entry: "config", contains: "declare function defineConfig" },
+  { entry: "vite", contains: 'unplugin"' },
+  { entry: "rollup", contains: 'unplugin"' },
+];
 
 function assertPackagedTypes(root) {
   const base = join(root, "node_modules", PACKAGE_NAME, "dist");
-  for (const entry of ["vite", "rollup"]) {
+  for (const { entry, contains } of DECLARATION_EXPECTATIONS) {
     for (const extension of ["d.mts", "d.cts"]) {
       const file = join(base, `${entry}.${extension}`);
       const declaration = readFileSync(file, "utf8");
-      if (!declaration.includes('unplugin"')) {
+      if (!declaration.includes(contains)) {
         throw new Error(
-          `${entry}.${extension} does not reference unplugin's plugin type`,
+          `${entry}.${extension} does not contain ${JSON.stringify(contains)}`,
         );
       }
       if (declaration.length > DECLARATION_SIZE_LIMIT) {
@@ -201,7 +210,6 @@ function findOutput(directory, extension) {
 async function buildVite(workspace, tarball) {
   const root = createConsumer(workspace, "vite");
   installConsumer(root, tarball);
-  assertPackagedTypes(root);
   runPnpm(root, ["exec", "vite", "build"]);
   const output = findOutput(join(root, "dist"), ".js");
   const code = collectBundleCode(join(root, "dist"));
