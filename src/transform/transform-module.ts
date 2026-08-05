@@ -49,6 +49,7 @@ interface ImportedBinding {
 interface ImportPlan {
   readonly path: NodePath<ImportDeclaration>;
   readonly typeSpecifiers: readonly NodePath<ImportSpecifier>[];
+  readonly valueLocalNames: readonly string[];
   readonly preserveDeclaration: boolean;
 }
 
@@ -114,37 +115,54 @@ function validateUnsupportedReference(
   }
 }
 
+function constantStatement(localName: string, hashValue: string): string {
+  return `const ${localName} = ${hashValue};`;
+}
+
+/**
+ * Replaces the package import with the generated constants at the position the
+ * import occupied. Anchoring to that position keeps every constant above its
+ * usages even when another plugin has appended import declarations after the
+ * module body, which "after the last import" does not.
+ *
+ * Returns the local names that could not be emitted in place, so the caller can
+ * fall back to the insertion point after the last import.
+ */
 function rewriteImport(
   code: string,
   string: MagicString,
   plan: ImportPlan,
-): void {
+  hashValue: string | undefined,
+): readonly string[] {
   const declaration = plan.path.node;
-  if (plan.preserveDeclaration) return;
-  if (plan.typeSpecifiers.length === 0) {
-    if (
-      typeof declaration.start === "number" &&
-      typeof declaration.end === "number"
-    ) {
-      string.remove(declaration.start, declaration.end);
-    }
-    return;
-  }
-
+  if (plan.preserveDeclaration) return [];
   if (
     typeof declaration.start !== "number" ||
     typeof declaration.end !== "number"
-  )
-    return;
-  const retained = plan.typeSpecifiers
-    .map((specifier) => sourceText(code, specifier.node))
-    .join(", ");
-  const source = sourceText(code, declaration.source);
-  string.overwrite(
-    declaration.start,
-    declaration.end,
-    `import { ${retained} } from ${source};`,
-  );
+  ) {
+    return plan.valueLocalNames;
+  }
+
+  const statements: string[] = [];
+  if (plan.typeSpecifiers.length > 0) {
+    const retained = plan.typeSpecifiers
+      .map((specifier) => sourceText(code, specifier.node))
+      .join(", ");
+    const source = sourceText(code, declaration.source);
+    statements.push(`import { ${retained} } from ${source};`);
+  }
+  if (hashValue !== undefined) {
+    for (const localName of plan.valueLocalNames) {
+      statements.push(constantStatement(localName, hashValue));
+    }
+  }
+
+  if (statements.length === 0) {
+    string.remove(declaration.start, declaration.end);
+    return [];
+  }
+  string.overwrite(declaration.start, declaration.end, statements.join("\n"));
+  return [];
 }
 
 function lastImportInsertionPoint(ast: File, code: string): number {
@@ -198,6 +216,7 @@ export async function transformModule(
       if (path.node.specifiers.length === 0) hasBarePackageImport = true;
       const declarationTypeOnly = path.node.importKind === "type";
       const typeSpecifiers: NodePath<ImportSpecifier>[] = [];
+      const valueLocalNames: string[] = [];
       for (const specifier of path.get("specifiers")) {
         if (
           specifier.isImportDefaultSpecifier() ||
@@ -235,6 +254,7 @@ export async function transformModule(
           );
         }
         const localName = specifier.node.local.name;
+        valueLocalNames.push(localName);
         importedBindings.push({
           localName,
           binding: bindingFor(path.scope, localName),
@@ -244,6 +264,7 @@ export async function transformModule(
       imports.push({
         path,
         typeSpecifiers,
+        valueLocalNames,
         preserveDeclaration: declarationTypeOnly,
       });
     },
@@ -310,7 +331,7 @@ export async function transformModule(
   if (importedBindings.length === 0) {
     if (hasBarePackageImport) {
       const string = new MagicString(code);
-      for (const plan of imports) rewriteImport(code, string, plan);
+      for (const plan of imports) rewriteImport(code, string, plan, undefined);
       return {
         code: string.toString(),
         map: string.generateMap({
@@ -332,7 +353,6 @@ export async function transformModule(
   if (identity.length === 0) return null;
 
   const string = new MagicString(code);
-  const hashConstants = new Map<string, string>();
 
   for (const imported of importedBindings) {
     if (imported.binding === undefined) {
@@ -342,28 +362,25 @@ export async function transformModule(
         `Unable to resolve imported binding "${imported.localName}".`,
       );
     }
-    hashConstants.set(
-      imported.localName,
-      JSON.stringify(
-        createFileHash(
-          identity,
-          config.resolveFileSettings(identity).salt,
-          [],
-          config.resolveFileSettings(identity).length,
-        ),
-      ),
-    );
   }
 
+  const settings = config.resolveFileSettings(identity);
+  const hashValue = JSON.stringify(
+    createFileHash(identity, settings.salt, [], settings.length),
+  );
+
+  const deferred = new Set<string>();
   for (const plan of imports) {
-    rewriteImport(code, string, plan);
+    for (const localName of rewriteImport(code, string, plan, hashValue)) {
+      deferred.add(localName);
+    }
   }
 
-  if (hashConstants.size > 0) {
+  if (deferred.size > 0) {
     const position = lastImportInsertionPoint(ast, code);
     const prefix = position > 0 && code[position - 1] !== "\n" ? "\n" : "";
-    const constants = [...hashConstants.entries()]
-      .map(([name, value]) => `const ${name} = ${value};`)
+    const constants = [...deferred]
+      .map((localName) => constantStatement(localName, hashValue))
       .join("\n");
     string.appendLeft(position, `${prefix}${constants}\n`);
   }
