@@ -144,15 +144,26 @@ pnpm release:version
 ```
 
 The pre-push hook and CI run the full `pnpm verify` command, including packed
-consumer E2E. The manually triggered release workflow reruns the package build,
-publint, and AreTheTypesWrong checks before OIDC publishing in an explicitly
-approved GitHub Actions run. Version changes remain explicit and are applied
-only when an intentional changeset is consumed.
+consumer E2E. Version changes remain explicit and are applied only when an
+intentional changeset is consumed.
 
-After a successful publish the workflow pushes a `vX.Y.Z` tag for the released
-commit. Changesets names its own tag after the package, because the root package
-is part of the workspace; that tag is left unpushed so the tag history keeps a
-single shape.
+Releasing is automatic and gated by one human decision, merging the version PR:
+
+1. Merging a pull request that carries a changeset makes the Version Packages
+   workflow open or update a `chore: version packages` pull request.
+2. Merging that pull request bumps the version and rewrites the changelog on
+   `main`.
+3. The release workflow reruns the package build, publint, and AreTheTypesWrong
+   checks, publishes over OIDC, pushes a `vX.Y.Z` tag, and creates the GitHub
+   release from that version's changelog section.
+
+The release workflow runs on every push to `main` but does nothing unless the
+version in `package.json` is missing from npm, so only a merged version PR
+triggers a publish. It can also be dispatched manually to retry.
+
+Changesets names its own tag after the package, because the root package is part
+of the workspace; that tag is left unpushed so the tag history keeps a single
+shape.
 
 The package uses SHA-256 with unpadded Base64URL output and has no runtime hash
 dependency in transformed consumer code.
