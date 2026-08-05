@@ -1,6 +1,6 @@
 {
   "name": "@vp-tw/unplugin-file-hash",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Deterministic compile-time file-scoped hashes for Unplugin projects.",
   "author": "VdustR <VdustR@gmail.com>",
   "license": "MIT",
