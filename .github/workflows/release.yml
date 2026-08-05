@@ -1,13 +1,27 @@
 name: Release
 
+# Publishing stays in this file rather than moving into the Changesets action,
+# because npm trusted publishing is bound to a specific workflow file and
+# because the action would tag and name releases after the package instead of
+# vX.Y.Z. A push to main publishes whenever the version in package.json is not
+# on npm yet, which is exactly after a version PR merges. Manual dispatch
+# remains available for a retry.
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  # Write access is needed to push the release tag. Changesets creates the tag
-  # locally during publish but never pushes it.
+  # Write access is needed to push the release tag and create the GitHub
+  # release. Changesets creates the tag locally during publish but never pushes
+  # it.
   contents: write
   id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -23,29 +37,54 @@ jobs:
           node-version-file: .node-version
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
-      - run: corepack enable
-      - run: corepack install
-      - run: pnpm --version
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm release:status
-      - run: pnpm release:check
-      - run: pnpm release:publish
-      # Changesets names its tag after the package because the root package is
-      # part of the workspace. This repository publishes a single package and
-      # its tag history uses vX.Y.Z, so the release tag is created here instead.
-      # The changesets tag stays local and is never pushed.
-      - name: Push the release tag
+      - name: Decide whether this commit releases
+        id: check
         run: |
           set -euo pipefail
           name="$(node -p "require('./package.json').name")"
           version="$(node -p "require('./package.json').version")"
-          # Changesets only writes this tag when it actually published, so a
-          # re-run over an already published version tags nothing.
-          if [ -z "$(git tag --list "${name}@${version}")" ]; then
-            echo "Nothing was published for ${version}; no tag to push."
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if npm view "${name}@${version}" version >/dev/null 2>&1; then
+            echo "needs-release=false" >> "$GITHUB_OUTPUT"
+            echo "${name}@${version} is already on npm; nothing to release."
+          else
+            echo "needs-release=true" >> "$GITHUB_OUTPUT"
+            echo "${name}@${version} is not on npm; releasing."
+          fi
+      - if: steps.check.outputs.needs-release == 'true'
+        run: corepack enable
+      - if: steps.check.outputs.needs-release == 'true'
+        run: corepack install
+      - if: steps.check.outputs.needs-release == 'true'
+        run: pnpm --version
+      - if: steps.check.outputs.needs-release == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.check.outputs.needs-release == 'true'
+        run: pnpm release:status
+      - if: steps.check.outputs.needs-release == 'true'
+        run: pnpm release:check
+      - if: steps.check.outputs.needs-release == 'true'
+        run: pnpm release:publish
+      # Changesets names its tag after the package because the root package is
+      # part of the workspace. This repository publishes a single package and
+      # its tag history uses vX.Y.Z, so the release tag is created here instead.
+      # The changesets tag stays local and is never pushed.
+      - name: Push the release tag and create the GitHub release
+        if: steps.check.outputs.needs-release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.check.outputs.name }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          # Changesets only writes this tag when it actually published, so a run
+          # over an already published version tags nothing.
+          if [ -z "$(git tag --list "${NAME}@${VERSION}")" ]; then
+            echo "Nothing was published for ${VERSION}; no tag to push."
             exit 0
           fi
-          tag="v${version}"
+          tag="v${VERSION}"
           if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
             echo "${tag} already exists on the remote."
             exit 0
@@ -55,3 +94,6 @@ jobs:
           git tag -a "${tag}" -m "${tag}"
           git push origin "refs/tags/${tag}"
           echo "Pushed ${tag}."
+          node scripts/changelog-section.mjs "${VERSION}" > "${RUNNER_TEMP}/release-notes.md"
+          gh release create "${tag}" --title "${tag}" --notes-file "${RUNNER_TEMP}/release-notes.md"
+          echo "Created the ${tag} release."
