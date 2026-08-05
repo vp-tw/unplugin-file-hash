@@ -110,6 +110,32 @@ function installConsumer(root, tarball) {
   runPnpm(root, ["install", "--frozen-lockfile"]);
 }
 
+// Declaration files must reference unplugin's plugin aliases rather than inline
+// third-party declarations. Inferring the adapter return types once pulled the
+// whole of @types/estree into dist/rollup.d.mts, which ships a copy of Rollup's
+// Plugin type that is detached from the consumer's own Rollup version.
+const DECLARATION_SIZE_LIMIT = 4096;
+
+function assertPackagedTypes(root) {
+  const base = join(root, "node_modules", PACKAGE_NAME, "dist");
+  for (const entry of ["vite", "rollup"]) {
+    for (const extension of ["d.mts", "d.cts"]) {
+      const file = join(base, `${entry}.${extension}`);
+      const declaration = readFileSync(file, "utf8");
+      if (!declaration.includes('unplugin"')) {
+        throw new Error(
+          `${entry}.${extension} does not reference unplugin's plugin type`,
+        );
+      }
+      if (declaration.length > DECLARATION_SIZE_LIMIT) {
+        throw new Error(
+          `${entry}.${extension} is ${declaration.length} bytes, which means it inlined third-party declarations`,
+        );
+      }
+    }
+  }
+}
+
 function collectBundleCode(directory) {
   const files = [];
   const visit = (current) => {
@@ -175,6 +201,7 @@ function findOutput(directory, extension) {
 async function buildVite(workspace, tarball) {
   const root = createConsumer(workspace, "vite");
   installConsumer(root, tarball);
+  assertPackagedTypes(root);
   runPnpm(root, ["exec", "vite", "build"]);
   const output = findOutput(join(root, "dist"), ".js");
   const code = collectBundleCode(join(root, "dist"));
@@ -253,7 +280,7 @@ async function main() {
     assertMissingPluginFailure(workspace, tarball);
     success = true;
     console.log(
-      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, and cross-adapter FILE_HASH identity.",
+      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, published type declarations, and cross-adapter FILE_HASH identity.",
     );
   } finally {
     if (success) {
