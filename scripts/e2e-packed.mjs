@@ -108,6 +108,41 @@ function installConsumer(root, tarball) {
   // replayed without changing the isolated consumer.
   runPnpm(root, ["install"]);
   runPnpm(root, ["install", "--frozen-lockfile"]);
+  assertPackagedTypes(root);
+}
+
+// Every published entry point must ship its own declaration, and the adapters
+// must reference unplugin's plugin aliases rather than inline third-party
+// declarations. Inferring the adapter return types once pulled the whole of
+// @types/estree into dist/rollup.d.mts, which ships a copy of Rollup's Plugin
+// type that is detached from the consumer's own Rollup version.
+const DECLARATION_SIZE_LIMIT = 4096;
+
+const DECLARATION_EXPECTATIONS = [
+  { entry: "runtime", contains: "declare const FILE_HASH: string" },
+  { entry: "config", contains: "declare function defineConfig" },
+  { entry: "vite", contains: 'unplugin"' },
+  { entry: "rollup", contains: 'unplugin"' },
+];
+
+function assertPackagedTypes(root) {
+  const base = join(root, "node_modules", PACKAGE_NAME, "dist");
+  for (const { entry, contains } of DECLARATION_EXPECTATIONS) {
+    for (const extension of ["d.mts", "d.cts"]) {
+      const file = join(base, `${entry}.${extension}`);
+      const declaration = readFileSync(file, "utf8");
+      if (!declaration.includes(contains)) {
+        throw new Error(
+          `${entry}.${extension} does not contain ${JSON.stringify(contains)}`,
+        );
+      }
+      if (declaration.length > DECLARATION_SIZE_LIMIT) {
+        throw new Error(
+          `${entry}.${extension} is ${declaration.length} bytes, which means it inlined third-party declarations`,
+        );
+      }
+    }
+  }
 }
 
 function collectBundleCode(directory) {
@@ -253,7 +288,7 @@ async function main() {
     assertMissingPluginFailure(workspace, tarball);
     success = true;
     console.log(
-      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, and cross-adapter FILE_HASH identity.",
+      "Packed tarball E2E passed: Vite ESM, Rollup ESM/CJS, runtime guard, published type declarations, and cross-adapter FILE_HASH identity.",
     );
   } finally {
     if (success) {

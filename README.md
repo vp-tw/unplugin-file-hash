@@ -71,12 +71,26 @@ The repository keeps runnable consumer examples under [`examples/`](./examples/)
   CommonJS adapter entry point.
 - [`examples/runtime-guard`](./examples/runtime-guard) — an expected-failure
   consumer that demonstrates the missing-adapter runtime guard.
+- [`examples/vite-react`](./examples/vite-react) — Vite with
+  `@vitejs/plugin-react`, checking the dev transform, the production bundle, the
+  consumer-side declarations, and a Vitest run.
+- [`examples/vite-vue`](./examples/vite-vue) — Vite with `@vitejs/plugin-vue`
+  and a single-file component whose `<style>` block adds an import after the
+  module body.
+- [`examples/vite-svelte`](./examples/vite-svelte) — Vite with
+  `@sveltejs/vite-plugin-svelte`, where the compiler adds imports after the
+  module body in the production bundle as well.
 
 Run a positive example from the repository root with `pnpm example:vite`,
-`pnpm example:rollup-esm`, or `pnpm example:rollup-cjs`. These checked-in
-directories are also the source fixtures for the packed-consumer E2E test: the
-test copies them into isolated temporary consumers and replaces only their
-`workspace:*` package dependency with the package tarball.
+`pnpm example:rollup-esm`, `pnpm example:rollup-cjs`, `pnpm example:vite-react`,
+`pnpm example:vite-vue`, or `pnpm example:vite-svelte`.
+
+The first four directories are also the source fixtures for the packed-consumer
+E2E test: the test copies them into isolated temporary consumers and replaces
+only their `workspace:*` package dependency with the package tarball. The three
+framework examples verify the development transform, which `vite build` alone
+does not cover, because a plugin that appends import declarations after the
+module body only runs on a dev server for some frameworks.
 
 ## Hash identity
 
@@ -116,7 +130,8 @@ the package build, all positive workspace examples, publint, AreTheTypesWrong,
 and the packed-consumer E2E.
 The packed E2E builds a tarball, copies the checked-in examples into isolated
 temporary consumers, and verifies Vite ESM, Rollup ESM, Rollup CommonJS, the
-missing-plugin runtime guard, and cross-adapter `FILE_HASH` identity. Temporary
+missing-plugin runtime guard, the published type declarations, and
+cross-adapter `FILE_HASH` identity. Temporary
 directories are only execution sandboxes; the examples remain the readable
 source of truth.
 
