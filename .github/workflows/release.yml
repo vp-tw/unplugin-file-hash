@@ -64,6 +64,13 @@ jobs:
         run: pnpm release:status
       - if: steps.check.outputs.needs-release == 'true'
         run: pnpm release:check
+      # Changesets tags the release itself during publish and needs a committer
+      # identity for it. That tag is never pushed, but leaving the command to
+      # fail silently inside the publish output is worse than configuring one.
+      - if: steps.check.outputs.needs-release == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - if: steps.check.outputs.needs-release == 'true'
         run: pnpm release:publish
       # Changesets names its tag after the package because the root package is
@@ -78,10 +85,13 @@ jobs:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
           set -euo pipefail
-          # Changesets only writes this tag when it actually published, so a run
-          # over an already published version tags nothing.
-          if [ -z "$(git tag --list "${NAME}@${VERSION}")" ]; then
-            echo "Nothing was published for ${VERSION}; no tag to push."
+          # The registry is the authority. The gate ran before publish and found
+          # this version missing from npm, so finding it now means this run put
+          # it there. Keying off the tag changesets writes locally was wrong:
+          # it prints "New tag" before attempting it, so a failure to create it
+          # is indistinguishable from success and silently skipped the tag.
+          if ! npm view "${NAME}@${VERSION}" version >/dev/null 2>&1; then
+            echo "${NAME}@${VERSION} is not on npm; nothing was published, so nothing is tagged."
             exit 0
           fi
           tag="v${VERSION}"
@@ -89,8 +99,6 @@ jobs:
             echo "${tag} already exists on the remote."
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${tag}" -m "${tag}"
           git push origin "refs/tags/${tag}"
           echo "Pushed ${tag}."
