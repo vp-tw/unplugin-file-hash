@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # Write access is needed to push the release tag. Changesets creates the tag
+  # locally during publish but never pushes it.
+  contents: write
   id-token: write
 
 jobs:
@@ -28,3 +30,28 @@ jobs:
       - run: pnpm release:status
       - run: pnpm release:check
       - run: pnpm release:publish
+      # Changesets names its tag after the package because the root package is
+      # part of the workspace. This repository publishes a single package and
+      # its tag history uses vX.Y.Z, so the release tag is created here instead.
+      # The changesets tag stays local and is never pushed.
+      - name: Push the release tag
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          # Changesets only writes this tag when it actually published, so a
+          # re-run over an already published version tags nothing.
+          if [ -z "$(git tag --list "${name}@${version}")" ]; then
+            echo "Nothing was published for ${version}; no tag to push."
+            exit 0
+          fi
+          tag="v${version}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "${tag} already exists on the remote."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${tag}" -m "${tag}"
+          git push origin "refs/tags/${tag}"
+          echo "Pushed ${tag}."

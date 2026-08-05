@@ -149,5 +149,10 @@ publint, and AreTheTypesWrong checks before OIDC publishing in an explicitly
 approved GitHub Actions run. Version changes remain explicit and are applied
 only when an intentional changeset is consumed.
 
+After a successful publish the workflow pushes a `vX.Y.Z` tag for the released
+commit. Changesets names its own tag after the package, because the root package
+is part of the workspace; that tag is left unpushed so the tag history keeps a
+single shape.
+
 The package uses SHA-256 with unpadded Base64URL output and has no runtime hash
 dependency in transformed consumer code.
